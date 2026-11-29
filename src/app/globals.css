@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f4f2ec;
+  --card: #ffffff;
+  --ink: #1b2230;
+  --muted: #535c6b;
+  --line: #dedad0;
+  --accent: #0d6b62;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2f1ee;
+  --warn-soft: #fdf0e1;
+  --warn-ink: #7a3e00;
+  --focus: #1d4ed8;
+
+  /* CPCB band colours, used as swatches and bars, never as text backgrounds. */
+  --band-0: #00b050;
+  --band-1: #92d050;
+  --band-2: #e6c700;
+  --band-3: #ff9900;
+  --band-4: #ff0000;
+  --band-5: #c00000;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1318;
+    --card: #161d25;
+    --ink: #e6ebf1;
+    --muted: #a3adb9;
+    --line: #2a3541;
+    --accent: #3cc7b4;
+    --accent-ink: #062a26;
+    --accent-soft: #12302c;
+    --warn-soft: #33240f;
+    --warn-ink: #ffcf96;
+    --focus: #93b4ff;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-ink: var(--warn-ink);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.sr-only-focusable:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
