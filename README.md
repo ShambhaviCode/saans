@@ -188,8 +188,5 @@ tests/e2e/                Playwright + axe
 scripts/screenshots.mjs   regenerates the screenshots in this README from the live app
 ```
 
-## How it was built
-
-Built with an AI coding assistant (Claude Code) through intent-driven prompting. Every data source and rule is listed above so it can be checked.
 
 <p align="center">Built by Shambhavi · <a href="https://github.com/ShambhaviCode/saans">GitHub</a> · <a href="LICENSE">MIT License</a></p>
