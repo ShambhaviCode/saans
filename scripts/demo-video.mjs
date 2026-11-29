@@ -87,9 +87,23 @@ await wait(900);
 await page.getByLabel("Main commute").selectOption("two_wheeler");
 await until(end);
 
+/** Wait for a Gemini result; if the free tier was busy, ask again (up to three tries). */
+async function untilGemini(locator, retry) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      await locator.waitFor({ timeout: 25_000 });
+      return;
+    } catch {
+      await retry();
+    }
+  }
+  await locator.waitFor({ timeout: 30_000 });
+}
+const updatePlan = () => page.getByRole("button", { name: /Update our plan|Make our plan/ }).click();
+
 await page.getByRole("button", { name: "Make our plan for today" }).click();
 await setCaption("Making the plan…");
-await page.getByText("Your brief from Gemini").waitFor({ timeout: 60_000 });
+await untilGemini(page.getByText("Your brief from Gemini"), updatePlan);
 await scrollTo(page.getByRole("heading", { name: "Your plan for today" }), 20);
 await say("plan", "Google Gemini writes a brief for this family and picks the top 3 actions, with reasons.");
 
@@ -105,7 +119,7 @@ end = await sayAsync("ask", "Ask anything. Answers use only today's data; any nu
 await ask.click();
 await ask.pressSequentially("Can my kids play outside after school today?", { delay: 30 });
 await page.getByRole("button", { name: "Ask", exact: true }).click();
-await page.getByText("Answer to your question").waitFor({ timeout: 60_000 });
+await untilGemini(page.getByText("Answer to your question"), () => page.getByRole("button", { name: "Ask", exact: true }).click());
 await scrollTo(page.getByRole("heading", { name: "Your plan for today" }), 20);
 await until(Math.max(end, Date.now() + 3500));
 
@@ -113,7 +127,7 @@ await scrollTo(page.getByText("Language for Gemini's brief"), 260);
 await page.getByText("हिन्दी", { exact: true }).click();
 await page.getByRole("button", { name: "Update our plan" }).click();
 await setCaption("हिन्दी…");
-await briefCard().filter({ hasText: /[ऀ-ॿ]{4}/ }).waitFor({ timeout: 60_000 });
+await untilGemini(briefCard().filter({ hasText: /[ऀ-ॿ]{4}/ }), updatePlan);
 await scrollTo(page.getByRole("heading", { name: "Your plan for today" }), 20);
 await say("hindi", "हिन्दी में भी, with the same number check on Devanagari digits.");
 
@@ -169,13 +183,18 @@ if (Object.keys(durations).length) {
   await writeFile(wavPath, Buffer.concat([h, track]));
 
   if (process.env.FFMPEG) {
-    const mp4 = path.join(OUT, "saans-demo.mp4");
+    const mp4 = process.env.OUTPUT_MP4 || path.join(OUT, "saans-demo.mp4");
+    // Start just before the first line (skips page loading); end two seconds after the last one.
+    const start = Math.max(0, timeline[0].at - 700) / 1000;
+    const last = timeline[timeline.length - 1];
+    const length = (last.at + (durations[last.id] ?? 3500) + 2000) / 1000 - start;
     execFileSync(process.env.FFMPEG, [
       "-y", "-loglevel", "error", "-i", webm, "-i", wavPath, "-map", "0:v", "-map", "1:a",
+      "-ss", start.toFixed(2), "-t", length.toFixed(2),
       // TTS clips peak at 0 dB and some carry a faint hum: repair clipping, filter, gate, normalise.
       "-af", "adeclip,highpass=f=75,lowpass=f=10000,afftdn=nf=-40:tn=1,agate=threshold=0.008:ratio=4:attack=5:release=250:range=0.06,loudnorm=I=-17:TP=-2.5:LRA=11",
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-      "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest", "-movflags", "+faststart", mp4,
+      "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", mp4,
     ]);
     console.log("mp4", mp4);
   }
