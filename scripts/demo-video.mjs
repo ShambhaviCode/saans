@@ -1,11 +1,22 @@
-// Records a captioned demo of the live app: node scripts/demo-video.mjs [outDir]
+// Records a captioned, narrated demo of the live app.
+//   node --env-file=.env.local scripts/narration.mjs <dir>/narration   (once, makes the voiceover)
+//   FFMPEG=<path to a full ffmpeg> node scripts/demo-video.mjs <dir>
+// Without narration it records captions only; without FFMPEG it leaves the .webm and the audio track.
 import { chromium } from "@playwright/test";
-import { mkdir, readdir, rename } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const BASE = "https://saans-self.vercel.app";
 const OUT = process.argv[2] ?? "demo-video";
+const NARR = path.join(OUT, "narration");
+const RATE = 24000;
 await mkdir(OUT, { recursive: true });
+
+const durations = existsSync(path.join(NARR, "durations.json"))
+  ? JSON.parse(await readFile(path.join(NARR, "durations.json"), "utf8"))
+  : {};
 
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chrome" });
 const context = await browser.newContext({
@@ -14,118 +25,156 @@ const context = await browser.newContext({
   recordVideo: { dir: OUT, size: { width: 1280, height: 720 } },
 });
 const page = await context.newPage();
+const t0 = Date.now();
+const timeline = [];
 const wait = (ms) => page.waitForTimeout(ms);
+const until = async (t) => { const left = t - Date.now(); if (left > 0) await wait(left); };
 
-async function caption(text, ms = 3500) {
+async function setCaption(text) {
   await page.evaluate((t) => {
     let el = document.getElementById("demo-caption");
     if (!el) {
       el = document.createElement("div");
       el.id = "demo-caption";
       Object.assign(el.style, {
-        position: "fixed", left: "50%", bottom: "28px", transform: "translateX(-50%)", zIndex: 9999,
-        background: "rgba(15,23,32,0.92)", color: "#fff", padding: "14px 22px", borderRadius: "14px",
-        font: "600 22px/1.35 system-ui, 'Segoe UI', 'Noto Sans Devanagari', sans-serif", maxWidth: "1100px",
-        textAlign: "center", boxShadow: "0 8px 30px rgba(0,0,0,.35)", transition: "opacity .3s",
+        position: "fixed", left: "50%", bottom: "26px", transform: "translateX(-50%)", zIndex: 9999,
+        background: "rgba(15,23,32,0.9)", color: "#fff", padding: "12px 20px", borderRadius: "14px",
+        font: "600 20px/1.35 system-ui, 'Segoe UI', 'Noto Sans Devanagari', sans-serif", maxWidth: "1120px",
+        textAlign: "center", boxShadow: "0 8px 30px rgba(0,0,0,.35)",
       });
       document.body.appendChild(el);
     }
     el.textContent = t;
   }, text);
-  await wait(ms);
 }
+
+/** Show a caption, mark the narration line in the timeline, and return when it will have finished. */
+async function sayAsync(id, text, fallbackMs = 3500) {
+  await setCaption(text);
+  timeline.push({ id, at: Date.now() - t0 });
+  return Date.now() + (durations[id] ? durations[id] + 450 : fallbackMs);
+}
+const say = async (id, text, fallbackMs) => until(await sayAsync(id, text, fallbackMs));
 
 async function scrollTo(locator, offset = 90) {
   await locator.evaluate((el, o) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - o, behavior: "smooth" }), offset);
   await wait(900);
 }
 
-async function endCard() {
-  await page.evaluate(() => {
-    document.getElementById("demo-caption")?.remove();
-    const el = document.createElement("div");
-    Object.assign(el.style, {
-      position: "fixed", inset: "0", zIndex: 10000, display: "flex", flexDirection: "column", alignItems: "center",
-      justifyContent: "center", gap: "18px", background: "#0d6b62", color: "#fff", font: "600 28px/1.4 system-ui, 'Segoe UI', sans-serif",
-    });
-    el.innerHTML = `<div style="font-size:64px;font-weight:800">Saans · साँस</div>
-      <div>The smog is the same for everyone. When and how you breathe it is not.</div>
-      <div style="font-size:24px;opacity:.95;margin-top:12px">Live: saans-self.vercel.app</div>
-      <div style="font-size:24px;opacity:.95">Code: github.com/ShambhaviCode/saans</div>`;
-    document.body.appendChild(el);
-  });
-  await wait(4500);
-}
+const briefCard = () =>
+  page.getByText("Your brief from Gemini", { exact: true }).locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]");
 
 await page.goto(BASE);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
-await caption("Saans: a smog-season air coach. Live air, the cleanest hours, and a plan for your family.", 4000);
+await wait(600);
+await say("intro", "Saans: a smog-season air coach. Live air quality, turned into a plan your family can follow.");
 
 await page.getByRole("button", { name: "Delhi", exact: true }).click();
 const air = page.getByRole("region", { name: "Air in Delhi now" });
 await air.waitFor();
 await scrollTo(air, 20);
-await caption("Pick a city. Live CAMS air data becomes an estimate on India's CPCB AQI scale.", 4000);
-await caption("The next 24 hours, hour by hour. The cleanest window is outlined, the worst is flagged.", 4000);
+await say("city", "Pick a city: live Copernicus (CAMS) data, estimated on India's CPCB AQI scale.");
+await scrollTo(page.getByRole("heading", { name: "Next 24 hours" }), 120);
+await say("forecast", "The next 24 hours, hour by hour: cleanest window outlined, worst hours flagged.");
 
 const household = page.getByRole("region", { name: "Your household" });
 await scrollTo(household);
-await caption("Tell Saans who lives at home, how you travel, and how you cook and heat.", 2500);
+let end = await sayAsync("household", "Tell Saans who lives at home, how you travel, and how you cook and heat.");
+await wait(1500);
 await page.getByLabel("Older adults (60+)").check();
-await wait(700);
+await wait(900);
 await page.getByLabel("Main commute").selectOption("two_wheeler");
-await wait(1200);
+await until(end);
 
 await page.getByRole("button", { name: "Make our plan for today" }).click();
-await caption("Make the plan...", 300);
+await setCaption("Making the plan…");
 await page.getByText("Your brief from Gemini").waitFor({ timeout: 60_000 });
 await scrollTo(page.getByRole("heading", { name: "Your plan for today" }), 20);
-await caption("Google Gemini writes a brief for this family and picks the top 3 actions, with reasons.", 5000);
+await say("plan", "Google Gemini writes a brief for this family and picks the top 3 actions, with reasons.");
 
 await scrollTo(page.getByRole("heading", { name: "Indoor air" }));
-await caption("Every action says what to do, why it works, and its impact. Even the purifier is sized to your bedroom.", 5000);
+await say("actions", "Every action: what to do, why it works, and its impact. The purifier is sized to your bedroom.");
 
 await scrollTo(page.getByRole("region", { name: "What your commute choices change" }));
-await caption("Low-emission swaps with the kg of CO2 each one saves, from India-specific emission factors.", 5000);
+await say("commute", "Low-emission swaps with the kg of CO2 each one saves, from India-specific emission factors.");
 
 const ask = page.getByLabel("Ask Saans");
 await scrollTo(ask, 200);
-await caption("Ask anything about today's air.", 1200);
+end = await sayAsync("ask", "Ask anything. Answers use only today's data; any number the engine didn't produce is removed.");
 await ask.click();
-await ask.pressSequentially("Can my kids play outside after school today?", { delay: 35 });
+await ask.pressSequentially("Can my kids play outside after school today?", { delay: 30 });
 await page.getByRole("button", { name: "Ask", exact: true }).click();
 await page.getByText("Answer to your question").waitFor({ timeout: 60_000 });
 await scrollTo(page.getByRole("heading", { name: "Your plan for today" }), 20);
-await caption("Answers use only today's data. Any sentence with a number the engine didn't produce is removed.", 5500);
+await until(Math.max(end, Date.now() + 3500));
 
 await scrollTo(page.getByText("Language for Gemini's brief"), 260);
 await page.getByText("हिन्दी", { exact: true }).click();
 await page.getByRole("button", { name: "Update our plan" }).click();
-await caption("हिन्दी में भी: and the same number check works on Devanagari digits.", 300);
-await page
-  .getByText("Your brief from Gemini", { exact: true })
-  .locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]")
-  .filter({ hasText: /[ऀ-ॿ]{4}/ })
-  .waitFor({ timeout: 60_000 });
+await setCaption("हिन्दी…");
+await briefCard().filter({ hasText: /[ऀ-ॿ]{4}/ }).waitFor({ timeout: 60_000 });
 await scrollTo(page.getByRole("heading", { name: "Your plan for today" }), 20);
-await caption("हिन्दी में भी: and the same number check works on Devanagari digits.", 4500);
+await say("hindi", "हिन्दी में भी, with the same number check on Devanagari digits.");
 
 await scrollTo(page.getByLabel("Winter heating"), 260);
 await page.getByLabel("Winter heating").selectOption("coal_wood");
 await page.getByText("English", { exact: true }).click();
 await page.getByRole("button", { name: "Update our plan" }).click();
-await caption("Safety first: heating with a coal angithi?", 300);
+await setCaption("Heating with a coal angithi?");
 await page.getByRole("region", { name: /^Top 3/ }).getByText("Never keep an angithi", { exact: false }).waitFor({ timeout: 60_000 });
 await scrollTo(page.getByRole("region", { name: /^Top 3/ }), 20);
-await caption("Safety first: a coal angithi in a closed room puts the carbon monoxide warning at the top.", 5000);
+await say("safety", "Safety first: a coal angithi in a closed room puts the carbon monoxide warning at the top.");
 
-await endCard();
+await page.evaluate(() => {
+  document.getElementById("demo-caption")?.remove();
+  const el = document.createElement("div");
+  Object.assign(el.style, {
+    position: "fixed", inset: "0", zIndex: 10000, display: "flex", flexDirection: "column", alignItems: "center",
+    justifyContent: "center", gap: "18px", background: "#0d6b62", color: "#fff", font: "600 28px/1.4 system-ui, 'Segoe UI', sans-serif",
+  });
+  el.innerHTML = `<div style="font-size:64px;font-weight:800">Saans · साँस</div>
+    <div>The smog is the same for everyone. When and how you breathe it is not.</div>
+    <div style="font-size:24px;opacity:.95;margin-top:12px">Live: saans-self.vercel.app</div>
+    <div style="font-size:24px;opacity:.95">Code: github.com/ShambhaviCode/saans</div>`;
+  document.body.appendChild(el);
+});
+timeline.push({ id: "outro", at: Date.now() - t0 });
+await wait((durations.outro ?? 3500) + 1200);
 
+const totalMs = Date.now() - t0;
 const video = page.video();
 await context.close();
 await browser.close();
-const src = await video.path();
-const dest = path.join(OUT, "saans-demo.webm");
-await rename(src, dest);
-console.log("saved", dest, (await readdir(OUT)).join(", "));
+const webm = path.join(OUT, "saans-demo.webm");
+await rename(await video.path(), webm);
+await writeFile(path.join(OUT, "timeline.json"), JSON.stringify(timeline, null, 2));
+console.log("video", webm, `${Math.round(totalMs / 1000)} s`);
+
+// Lay each narration line at the moment its caption appeared, on one 24 kHz mono track.
+if (Object.keys(durations).length) {
+  const track = Buffer.alloc(Math.ceil(((totalMs + 2000) / 1000) * RATE) * 2);
+  for (const { id, at } of timeline) {
+    const file = path.join(NARR, `${id}.wav`);
+    if (!existsSync(file)) continue;
+    const pcm = (await readFile(file)).subarray(44);
+    pcm.copy(track, Math.round((at / 1000) * RATE) * 2, 0, Math.max(0, Math.min(pcm.length, track.length - Math.round((at / 1000) * RATE) * 2)));
+  }
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + track.length, 4); h.write("WAVE", 8);
+  h.write("fmt ", 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(RATE, 24); h.writeUInt32LE(RATE * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write("data", 36); h.writeUInt32LE(track.length, 40);
+  const wavPath = path.join(OUT, "voiceover.wav");
+  await writeFile(wavPath, Buffer.concat([h, track]));
+
+  if (process.env.FFMPEG) {
+    const mp4 = path.join(OUT, "saans-demo.mp4");
+    execFileSync(process.env.FFMPEG, [
+      "-y", "-loglevel", "error", "-i", webm, "-i", wavPath, "-map", "0:v", "-map", "1:a",
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+      "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest", "-movflags", "+faststart", mp4,
+    ]);
+    console.log("mp4", mp4);
+  }
+}
