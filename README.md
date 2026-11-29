@@ -44,7 +44,7 @@ flowchart LR
 3. **Gemini, kept honest** (`src/lib/gemini.ts`). Gemini gets only the facts, the household and the action list, and must reply in a JSON schema: a summary, three action ids with reasons, and an answer. `src/domain/grounding.ts` then checks every number in Gemini's text, including Devanagari digits in Hindi, against the numbers the engine produced. Anything unverifiable is removed and the page says so. Unknown action ids are dropped. The family's question is passed as data, not instructions.
 4. **Honest fallbacks.** Without `GEMINI_API_KEY`, if Gemini fails, or under rate limiting, the full rule-based plan still appears with a note explaining why there is no AI brief. The app runs with no environment variables at all.
 
-Models: `gemini-3.8-flash`, falling back to `gemini-3.5-flash-lite` (override with `GEMINI_MODEL`).
+Models: `gemini-3.5-flash-lite`, then `gemini-2.5-flash-lite`, then `gemini-3.8-flash` (override the first with `GEMINI_MODEL`). If every model is busy (429 or 503), Saans waits briefly and tries once more, all within the request time limit.
 
 ## Where the numbers come from
 

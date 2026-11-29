@@ -13,7 +13,8 @@ import type { Profile } from "@/domain/profile";
 
 export type Language = "en" | "hi";
 
-export const DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+/** Fast Flash-Lite models first (they answer in seconds on the free tier), then the larger Flash. */
+export const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
 
 export function geminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -119,26 +120,42 @@ export async function writeBrief(input: {
     question?.trim() ? `"""${question.trim()}"""` : "(none)",
   ].join("\n");
 
-  let lastError: unknown;
-  for (const model of models()) {
-    try {
-      const res = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          systemInstruction: SYSTEM,
-          responseMimeType: "application/json",
-          responseSchema,
-          temperature: 0.4,
-          maxOutputTokens: 1200,
-          abortSignal: AbortSignal.timeout(20_000),
-        },
-      });
-      const parsed = aiSchema.parse(JSON.parse(res.text ?? ""));
-      return { ...groundBrief(parsed, plan), model, language };
-    } catch (err) {
-      lastError = err;
+  // Free-tier models are sometimes overloaded (429/503). Try each model in turn, and if
+  // every failure was "busy", wait briefly and go round once more, within the time budget.
+  const started = Date.now();
+  const failures: string[] = [];
+  for (let round = 0; round < 2; round++) {
+    let allBusy = true;
+    for (const model of models()) {
+      const remaining = BUDGET_MS - (Date.now() - started);
+      if (remaining < 3000) break;
+      try {
+        const res = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction: SYSTEM,
+            responseMimeType: "application/json",
+            responseSchema,
+            temperature: 0.4,
+            maxOutputTokens: 4096,
+            abortSignal: AbortSignal.timeout(Math.min(18_000, remaining)),
+          },
+        });
+        const parsed = aiSchema.parse(JSON.parse(res.text ?? ""));
+        return { ...groundBrief(parsed, plan), model, language };
+      } catch (err) {
+        const status = (err as { status?: unknown }).status;
+        if (typeof status !== "number" || !BUSY.has(status)) allBusy = false;
+        failures.push(`${model}: ${typeof status === "number" ? status : err instanceof Error ? err.name : "error"}`);
+      }
     }
+    if (!allBusy || BUDGET_MS - (Date.now() - started) < 6000) break;
+    await new Promise((r) => setTimeout(r, 1500));
   }
-  throw lastError instanceof Error ? lastError : new Error("Gemini request failed");
+  throw new Error(`Gemini request failed (${failures.join(", ")})`);
 }
+
+const BUSY = new Set([429, 500, 503]);
+/** Stay inside the route's maxDuration (45 s) with room to send the rule-based plan. */
+const BUDGET_MS = 38_000;
