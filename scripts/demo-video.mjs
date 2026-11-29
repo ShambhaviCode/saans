@@ -172,6 +172,8 @@ if (Object.keys(durations).length) {
     const mp4 = path.join(OUT, "saans-demo.mp4");
     execFileSync(process.env.FFMPEG, [
       "-y", "-loglevel", "error", "-i", webm, "-i", wavPath, "-map", "0:v", "-map", "1:a",
+      // TTS clips peak at 0 dB and some carry a faint hum: repair clipping, filter, gate, normalise.
+      "-af", "adeclip,highpass=f=75,lowpass=f=10000,afftdn=nf=-40:tn=1,agate=threshold=0.008:ratio=4:attack=5:release=250:range=0.06,loudnorm=I=-17:TP=-2.5:LRA=11",
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-shortest", "-movflags", "+faststart", mp4,
     ]);
