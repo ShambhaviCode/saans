@@ -2,7 +2,7 @@
 
 **Saans** (साँस, "breath") helps Indian families get through winter smog. Pick your city and it shows live air quality on India's AQI scale, the cleanest and dirtiest hours of the next day, and a plan for *your* household: when to go out, how to keep indoor air clean, which low-emission choices to make, and what each one changes.
 
-**Live app:** _added after deployment_ · Built for PromptWars: Virtual, Challenge 06 (Urban Air Quality Assistant).
+**Live app:** https://saans-self.vercel.app · Built for PromptWars: Virtual, Challenge 06 (Urban Air Quality Assistant).
 
 ---
 
