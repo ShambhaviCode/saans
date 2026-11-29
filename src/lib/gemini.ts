@@ -14,7 +14,7 @@ import type { Profile } from "@/domain/profile";
 export type Language = "en" | "hi";
 
 /** Fast Flash-Lite models first (they answer in seconds on the free tier), then the larger Flash. */
-export const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"];
+export const DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash"];
 
 export function geminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -146,7 +146,10 @@ export async function writeBrief(input: {
         return { ...groundBrief(parsed, plan), model, language };
       } catch (err) {
         const status = (err as { status?: unknown }).status;
-        if (typeof status !== "number" || !BUSY.has(status)) allBusy = false;
+        const name = err instanceof Error ? err.name : "";
+        // A model this key cannot use (404) is skipped; overload and timeouts are worth one more round.
+        const transient = (typeof status === "number" && BUSY.has(status)) || name === "AbortError" || name === "TimeoutError";
+        if (!transient && status !== 404) allBusy = false;
         failures.push(`${model}: ${typeof status === "number" ? status : err instanceof Error ? err.name : "error"}`);
       }
     }

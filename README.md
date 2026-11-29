@@ -79,7 +79,7 @@ Gemini is the explanation layer, not the calculator. It is given the engine's fa
 | Answer the family's question | The question (300 characters max) is passed as data, not instructions, and Gemini is told to decline anything that isn't about air, health on smog days, home or travel | `src/lib/gemini.ts` |
 | Speak Hindi | Same prompt with "Reply in Hindi (Devanagari)"; Devanagari digits are normalised before checking | `normaliseDigits()` |
 | Never invent a number | Every number in Gemini's text must match one the engine produced; failing text is removed and the page says how much | `groundBrief()` |
-| Stay up when the free tier is busy | `gemini-3.5-flash-lite`, then `gemini-2.5-flash-lite`, then `gemini-3.8-flash`; on 429 or 503 it waits briefly and tries once more, inside a 38-second budget | `writeBrief()` |
+| Stay up when the free tier is busy | `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, `gemini-flash-lite-latest`, `gemini-3.8-flash`; a model the key cannot use is skipped, and on 429, 503 or a timeout it waits briefly and tries once more, inside a 38-second budget | `writeBrief()` |
 | Keep the key secret | Read only on the server (`import "server-only"`), never sent to the browser | `src/lib/gemini.ts` |
 
 ```ts
