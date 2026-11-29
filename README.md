@@ -106,3 +106,7 @@ tests/e2e/       Playwright + axe
 ## How it was built
 
 Built with an AI coding assistant (Claude Code) through intent-driven prompting. Data, sources and every rule are documented above so they can be checked.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
